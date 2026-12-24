@@ -19,6 +19,8 @@ type outputWrapper struct {
 	output  ioutput.Streamed
 	shutSig *shutdown.Signaller
 
+	startOnce sync.Once
+
 	tranChan chan message.Transaction
 	tranMut  sync.RWMutex
 }
@@ -56,7 +58,7 @@ func (w *outputWrapper) ConnectionStatus() component.ConnectionStatuses {
 }
 
 func (w *outputWrapper) TriggerStartConsuming() {
-	w.output.TriggerStartConsuming()
+	w.startOnce.Do(w.output.TriggerStartConsuming)
 }
 
 func (w *outputWrapper) TriggerStopConsuming() {
@@ -74,5 +76,13 @@ func (w *outputWrapper) TriggerCloseNow() {
 }
 
 func (w *outputWrapper) WaitForClose(ctx context.Context) error {
+	w.startOnce.Do(func() {
+		// If we hit here then the output was never started, and so it has no
+		// loop running that would signal that it has closed.
+		w.shutSig.TriggerHasStopped()
+	})
+	if w.shutSig.IsHasStoppedSignalled() {
+		return nil
+	}
 	return w.output.WaitForClose(ctx)
 }
