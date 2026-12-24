@@ -106,6 +106,44 @@ file:
 	}))
 }
 
+func TestResourceBuilderBuildSuspendedClose(t *testing.T) {
+	b := service.NewResourceBuilder()
+
+	require.NoError(t, b.AddInputYAML(`
+label: fooinput
+generate:
+  mapping: 'root = "hello"'
+`))
+	require.NoError(t, b.AddOutputYAML(`
+label: foooutput
+drop: {}
+`))
+	require.NoError(t, b.AddOutputYAML(`
+label: barbroker
+broker:
+  outputs:
+    - drop: {}
+    - drop: {}
+  batching:
+    count: 2
+processors:
+  - mapping: 'root = this'
+`))
+
+	res, stop, err := b.BuildSuspended()
+	require.NoError(t, err)
+
+	ctx, done := context.WithTimeout(t.Context(), time.Second*10)
+	defer done()
+
+	// Resources are constructed lazily, this ensures that they all exist
+	// without starting them.
+	_, err = res.ConnectionTest(ctx)
+	require.NoError(t, err)
+
+	require.NoError(t, stop(ctx))
+}
+
 func TestResourceBuilderYAMLErrors(t *testing.T) {
 	b := service.NewResourceBuilder()
 
